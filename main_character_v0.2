@@ -1,0 +1,100 @@
+extends CharacterBody2D
+
+@export var tile_size: int = 32  # Размер клетки (в пикселях)
+@export var anim_speed: float = 3.0  # Скорость шагов в секунду
+
+@onready var ray: RayCast2D = $RayCast2D
+@onready var sprite: AnimatedSprite2D = $AnimatedSprite2D
+
+var is_moving: bool = false
+var is_talking: bool = false  # Блокировка ввода во время диалога
+var facing_dir: String = "foreword"  # Направление взгляда (foreword, back, left, right)
+var last_dir: Vector2 = Vector2.DOWN  # Последнее направление для проверки взаимодействия
+
+func _ready() -> void:
+	# На старте включаем анимацию покоя лицом вперед
+	sprite.play("IDLE_foreword")
+	# Автоматически подключаем сигнал завершения диалога, чтобы вернуть управление
+	DialogueManager.dialogue_ended.connect(_on_dialogue_ended)
+
+func _physics_process(_delta: float) -> void:
+	# Если мы разговариваем, персонаж стоит и не реагирует на стрелочки
+	if is_talking:
+		return
+
+	# Проверяем нажатие кнопки Z перед тем, как проверять шаг
+	if Input.is_action_just_pressed("Interact") and not is_moving:
+		try_interact()
+		return
+
+	if is_moving:
+		return
+
+	var dir: Vector2 = Vector2.ZERO
+	
+	# Считываем ввод игрока и запоминаем направление
+	if Input.is_action_pressed("ui_right"):
+		dir = Vector2.RIGHT
+		facing_dir = "right"
+	elif Input.is_action_pressed("ui_left"):
+		dir = Vector2.LEFT
+		facing_dir = "left"
+	elif Input.is_action_pressed("ui_down"):
+		dir = Vector2.DOWN
+		facing_dir = "foreword"
+	elif Input.is_action_pressed("ui_up"):
+		dir = Vector2.UP
+		facing_dir = "back"
+
+	# Двигаемся или обновляем анимацию покоя
+	if dir != Vector2.ZERO:
+		last_dir = dir  # Запоминаем вектор взгляда для диалогов
+		move_grid(dir)
+	else:
+		play_idle_animation()
+
+func move_grid(dir: Vector2) -> void:
+	ray.target_position = dir * tile_size
+	ray.force_raycast_update()
+	
+	if not ray.is_colliding():
+		is_moving = true
+		sprite.play("Move_" + facing_dir)
+		
+		var target_pos = position + dir * tile_size
+		
+		var tween = create_tween()
+		tween.tween_property(self, "position", target_pos, 1.0 / anim_speed)
+		await tween.finished
+		
+		is_moving = false
+	else:
+		# Разворот персонажа на месте при столкновении со стеной
+		play_idle_animation()
+
+func play_idle_animation() -> void:
+	# Проверяем, создана ли уже анимация IDLE для текущего направления
+	if sprite.sprite_frames.has_animation("IDLE_" + facing_dir):
+		sprite.play("IDLE_" + facing_dir)
+	else:
+		# Если IDLE_left или IDLE_right еще не созданы, используем первый кадр ходьбы
+		sprite.play("Move_" + facing_dir)
+		sprite.stop()
+		sprite.frame = 0
+
+# Функция проверки NPC перед собой
+func try_interact() -> void:
+	ray.target_position = last_dir * tile_size
+	ray.force_raycast_update()
+	
+	if ray.is_colliding():
+		var target = ray.get_collider()
+		# Если у объекта впереди есть метод запуска диалога — активируем его
+		if target and target.has_method("start_dialogue"):
+			is_talking = true
+			play_idle_animation()  # Переключаем героя в режим покоя на время беседы
+			target.start_dialogue()
+
+# Сигнал от Dialogue Manager, срабатывающий при закрытии окна диалога
+func _on_dialogue_ended(_resource: DialogueResource) -> void:
+	is_talking = false
