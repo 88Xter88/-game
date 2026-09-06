@@ -1,0 +1,12 @@
+extends Area2D
+
+# Перетащите ваш созданный .dialogue файл в это поле в Инспекторе справа
+@export var dialogue_resource: DialogueResource
+# Название стартовой метки в файле диалога (по умолчанию ~ start)
+@export var dialogue_start_title: String = "start"
+
+func start_dialogue() -> void:
+	if dialogue_resource:
+		DialogueManager.show_dialogue_balloon(dialogue_resource, dialogue_start_title)
+	else:
+		push_warning("Забыли прикрепить файл диалога в Инспекторе для " + name)
